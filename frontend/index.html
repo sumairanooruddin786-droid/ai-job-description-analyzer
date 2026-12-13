@@ -1,0 +1,108 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HireLens: Job Description Analyzer</title>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,700&family=Manrope:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#dfe7e3;--paper:#fff;--ink:#10302b;--mute:#566e68;--deep:#0f4c43;--tech:#cfe3ff;--soft:#ffd9e6;--top:#ffe27a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 Manrope,sans-serif}
+header{background:var(--deep);color:#fff;padding:30px max(18px,calc((100% - 1150px)/2)) 76px}
+h1{font:700 clamp(32px,5vw,52px)/1.1 Fraunces,serif;margin:0}header p{margin:6px 0 0;opacity:.85}
+main{max-width:1186px;margin:-48px auto 40px;padding:0 18px;display:grid;grid-template-columns:5fr 6fr;gap:22px;align-items:start}
+section{background:var(--paper);border-radius:14px;padding:22px;box-shadow:0 14px 34px #10302b22;min-width:0}
+h2{font:700 30px/1.2 Fraunces,serif;margin:0 0 4px}h3{font-size:15px;margin:20px 0 8px}
+textarea,.marked{width:100%;height:340px;border:2px solid #c5d5cf;border-radius:10px;padding:14px;font:inherit;color:inherit;overflow:auto;white-space:pre-wrap}
+mark{border-radius:4px;padding:0 3px;color:inherit}
+button{font:800 14px Manrope,sans-serif;border:2px solid var(--deep);border-radius:99px;padding:9px 18px;background:#fff;color:var(--deep);cursor:pointer;margin:12px 8px 0 0}
+button.main{background:var(--deep);color:#fff}button:disabled{opacity:.5;cursor:wait}:focus-visible{outline:3px solid #e6a100;outline-offset:2px}
+.steps{display:flex;gap:6px;list-style:none;padding:0;margin:0 0 20px}
+.steps li{flex:1;border-top:5px solid #d5e0dc;padding-top:6px;font-size:12px;font-weight:600;color:var(--mute)}
+.steps li.done{border-color:var(--deep);color:var(--ink)}.steps li.active{border-color:#e6a100;color:var(--ink)}
+.tag{display:inline-block;padding:5px 13px;border-radius:99px;margin:0 6px 8px 0;font-weight:600;background:#e8efec}
+.tech{background:var(--tech)}.soft{background:var(--soft)}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:14px 0}
+.facts div{background:#f1f6f4;border-radius:10px;padding:10px 12px}.facts span{display:block;font-size:13px;color:var(--mute)}
+ol.top{list-style:none;padding:0;margin:0}ol.top li{background:var(--top);border-radius:8px;padding:8px 14px;margin-bottom:6px;font-weight:800}
+.error{color:#a5281b;font-weight:800}.empty{color:var(--mute);text-align:center;padding:60px 10px}
+@media(max-width:820px){main{grid-template-columns:1fr}}
+</style></head><body><div id="root">Loading…</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.26.4/babel.min.js"></script>
+<script type="text/babel">
+const {useState}=React;
+const STEPS=[["extract","Extract"],["classify","Classify"],["analyze_skills","Skills"],["build_report","Report"]];
+const SAMPLE=`ABC Technologies is hiring a full-time AI Engineer with 2-4 years of experience.
+Required skills: Python, FastAPI, LangGraph and SQL. You will build AI agents and APIs.
+We value strong communication, teamwork and problem solving. Hybrid role in Karachi.`;
+
+function Marked({text,report}){
+  const kind={};
+  report.technical_skills.forEach(s=>kind[s.toLowerCase()]="tech");
+  report.soft_skills.forEach(s=>kind[s.toLowerCase()]="soft");
+  const words=Object.keys(kind).filter(Boolean).sort((a,b)=>b.length-a.length)
+    .map(s=>s.replace(/[.*+?^${}()|[\]\\]/g,"\\$&"));
+  if(!words.length)return <div className="marked">{text}</div>;
+  const parts=text.split(new RegExp(`(?<![A-Za-z0-9])(${words.join("|")})(?![A-Za-z0-9])`,"gi"));
+  return <div className="marked">{parts.map((p,i)=>i%2?<mark key={i} className={kind[p.toLowerCase()]}>{p}</mark>:p)}</div>;
+}
+const Tags=({title,items,cls=""})=><><h3>{title}</h3>{items.length?items.map(s=><span key={s} className={"tag "+cls}>{s}</span>):"Not specified"}</>;
+
+function App(){
+  const [text,setText]=useState(""),[done,setDone]=useState([]),[busy,setBusy]=useState(false),
+        [error,setError]=useState(""),[report,setReport]=useState(null);
+  async function analyze(){
+    setBusy(true);setError("");setReport(null);setDone([]);
+    try{
+      const res=await fetch("/api/analyze",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({description:text})});
+      if(!res.ok)throw new Error("Keep the description under 12,000 characters.");
+      const reader=res.body.getReader(),dec=new TextDecoder();let buf="",got=false;
+      for(;;){
+        const {value,done:end}=await reader.read();if(end)break;
+        buf+=dec.decode(value,{stream:true});const lines=buf.split("\n");buf=lines.pop();
+        for(const l of lines.filter(Boolean)){
+          const m=JSON.parse(l);if(m.error)throw new Error(m.error);
+          setDone(d=>[...d,m.node]);
+          if(m.data.report){got=true;setReport(m.data.report);}
+        }
+      }
+      if(!got)throw new Error("The analysis stopped early. Try again.");
+    }catch(e){setError(e.message);}
+    setBusy(false);
+  }
+  function download(){
+    const a=document.createElement("a");
+    a.href=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:"application/json"}));
+    a.download="hiring_report.json";a.click();
+  }
+  return <>
+    <header><h1>HireLens</h1><p>Paste a job description and get a structured hiring report.</p></header>
+    <main>
+      <section>
+        {report?<><Marked text={text} report={report}/>
+            <p><mark className="tech">Technical skills</mark> <mark className="soft">Soft skills</mark></p>
+            <button onClick={()=>setReport(null)}>Edit description</button></>
+          :<><textarea aria-label="Job description" placeholder="Paste the job description here" value={text} disabled={busy} onChange={e=>setText(e.target.value)}/>
+            <button className="main" disabled={busy} onClick={analyze}>{busy?"Analyzing…":"Analyze job"}</button>
+            <button disabled={busy} onClick={()=>setText(SAMPLE)}>Use sample</button></>}
+        {error&&<p className="error" role="alert">{error}</p>}
+      </section>
+      <section aria-live="polite">
+        <ol className="steps">{STEPS.map(([k,l],i)=><li key={k} className={done.includes(k)?"done":busy&&done.length===i?"active":""}>{l}</li>)}</ol>
+        {!report?<div className="empty">{busy?"Reading the job description…":"Your hiring report will appear here."}</div>:<>
+          <h2>{report.job_title}</h2><div>{report.company_name}</div>
+          <div className="facts">
+            <div><span>Experience</span>{report.required_experience}</div>
+            <div><span>Category</span>{report.job_category}</div>
+            <div><span>Employment type</span>{report.employment_type.join(", ")}</div>
+          </div>
+          <h3>Top 3 skills</h3><ol className="top">{report.top_3_skills.map((s,i)=><li key={s}>{i+1}. {s}</li>)}</ol>
+          <Tags title="Required skills" items={report.required_skills}/>
+          <Tags title="Technical skills" items={report.technical_skills} cls="tech"/>
+          <Tags title="Soft skills" items={report.soft_skills} cls="soft"/>
+          <div><button className="main" onClick={download}>Download JSON</button></div>
+        </>}
+      </section>
+    </main></>;
+}
+ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
+</script></body></html>
