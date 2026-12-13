@@ -8,7 +8,7 @@ An AI assistant that turns a job description into a structured hiring report usi
 ![React](https://img.shields.io/badge/React-UI-61DAFB)
 ![Groq](https://img.shields.io/badge/LLM-Groq-orange)
 
-! [home](docs/screenshots/home.png)
+![home](docs/screenshots/home.png)
 
 
 ## ✨ Features
